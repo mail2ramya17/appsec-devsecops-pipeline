@@ -60,7 +60,7 @@ jobs:
             --config semgrep/custom-rules.yml \
             --sarif --output semgrep.sarif \
             app/${TARGET_APP} || true
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -97,7 +97,7 @@ jobs:
         continue-on-error: ${{ env.TARGET_APP == 'vulnerable' }}
       - name: Upload Checkmarx SARIF
         if: env.CX_CLIENT_ID != '' && always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: cx_result.sarif
           category: checkmarx
@@ -131,13 +131,13 @@ jobs:
         run: snyk code test app/${TARGET_APP} --sarif-file-output=snyk-code.sarif || true
       - name: Upload Snyk OSS SARIF
         if: env.SNYK_TOKEN != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: snyk-oss.sarif
           category: snyk-oss
       - name: Upload Snyk Code SARIF
         if: env.SNYK_TOKEN != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: snyk-code.sarif
           category: snyk-code
@@ -159,7 +159,7 @@ jobs:
           output: trivy.sarif
           severity: CRITICAL,HIGH
           exit-code: "0"
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
           category: trivy
