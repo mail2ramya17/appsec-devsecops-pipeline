@@ -1,0 +1,6 @@
+# Snyk policy. Vulnerable pins in app/vulnerable are intentional; real ignores need a reason and expiry.
+version: v1.25.0
+ignore: {}
+exclude:
+  global:
+    - docs/**

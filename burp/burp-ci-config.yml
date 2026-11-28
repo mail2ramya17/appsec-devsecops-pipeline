@@ -1,0 +1,14 @@
+# Burp Suite DAST CI-driven scan configuration (optional - only for Burp Suite DAST / Enterprise users).
+# The free Dastardly action in the pipeline does not need this file.
+target:
+  url: "http://localhost:5000"
+scanConfigurations:
+  - type: NamedConfiguration
+    name: "Crawl strategy - fastest"
+  - type: NamedConfiguration
+    name: "Audit checks - all except time-based detection methods"
+reporting:
+  junit:
+    outputFile: "burp-report.xml"
+failOn:
+  severity: high

@@ -1,0 +1,24 @@
+# Local lab: vulnerable app on :5000, secure app on :5001.
+# Ports are bound to 127.0.0.1 so the vulnerable app is never exposed to your network.
+services:
+  vulnerable:
+    build:
+      context: .
+      args: { APP: vulnerable }
+    ports: ["127.0.0.1:5000:5000"]
+
+  secure:
+    build:
+      context: .
+      args: { APP: secure }
+    environment:
+      COOKIE_SECURE: "false"        # local HTTP only
+      ADMIN_PASSWORD: "change-me-locally"
+    ports: ["127.0.0.1:5001:5000"]
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["scan"]
+    depends_on: [vulnerable]
+    volumes: ["./reports:/zap/wrk:rw"]
+    command: zap-baseline.py -t http://vulnerable:5000 -r zap-baseline.html -J zap-baseline.json -I

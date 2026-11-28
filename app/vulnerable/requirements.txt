@@ -1,0 +1,7 @@
+# Intentionally outdated pins so Snyk / Checkmarx SCA / Trivy have known CVEs to report.
+# (Chosen so they still install and run on Python 3.12.)
+Flask==2.2.2        # CVE-2023-30861 - session cookie disclosure behind caching proxy
+Werkzeug==2.2.2     # CVE-2023-25577 (multipart DoS), CVE-2023-46136, CVE-2024-34069
+Jinja2==3.1.2       # CVE-2024-22195, CVE-2024-34064 (xmlattr XSS)
+requests==2.28.1    # CVE-2023-32681 - Proxy-Authorization header leak
+urllib3==1.26.5     # CVE-2023-43804, CVE-2023-45803

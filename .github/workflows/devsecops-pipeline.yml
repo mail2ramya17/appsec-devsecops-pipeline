@@ -1,0 +1,239 @@
+# DevSecOps pipeline: Secrets -> SAST -> SCA -> Build/Container -> DAST -> Security gate
+#
+# Required repo secrets (Settings > Secrets and variables > Actions).
+# Jobs whose secrets are missing skip themselves instead of failing:
+#   SNYK_TOKEN                       - Snyk (SCA + Snyk Code SAST)
+#   CX_BASE_URI, CX_TENANT,
+#   CX_CLIENT_ID, CX_CLIENT_SECRET   - Checkmarx One (SAST + SCA + KICS IaC)
+# Burp Dastardly, OWASP ZAP, Semgrep, Gitleaks and Trivy need no token.
+
+name: DevSecOps Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "App to scan (vulnerable | secure)"
+        default: "vulnerable"
+        required: true
+
+permissions:
+  contents: read
+  security-events: write   # upload SARIF to GitHub code scanning
+  actions: read
+
+env:
+  TARGET_APP: ${{ github.event.inputs.target || 'vulnerable' }}
+
+jobs:
+  # ---------------------------------------------------------------- secrets
+  secrets-scan:
+    name: Secrets scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true   # vulnerable app has planted secrets on purpose
+
+  # ---------------------------------------------------------------- SAST
+  sast-semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan (OWASP Top 10 + custom rules)
+        run: |
+          semgrep scan \
+            --config p/owasp-top-ten \
+            --config p/python \
+            --config p/flask \
+            --config semgrep/custom-rules.yml \
+            --sarif --output semgrep.sarif \
+            app/${TARGET_APP} || true
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: semgrep.sarif
+
+  sast-checkmarx:
+    name: SAST + SCA + IaC (Checkmarx One)
+    runs-on: ubuntu-latest
+    env:
+      CX_CLIENT_ID: ${{ secrets.CX_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip if Checkmarx is not configured
+        if: env.CX_CLIENT_ID == ''
+        run: echo "::notice::CX_* secrets not set - skipping Checkmarx One scan."
+      - name: Checkmarx One scan
+        if: env.CX_CLIENT_ID != ''
+        uses: checkmarx/ast-github-action@main
+        with:
+          base_uri: ${{ secrets.CX_BASE_URI }}
+          cx_tenant: ${{ secrets.CX_TENANT }}
+          cx_client_id: ${{ secrets.CX_CLIENT_ID }}
+          cx_client_secret: ${{ secrets.CX_CLIENT_SECRET }}
+          project_name: ${{ github.repository }}
+          additional_params: >-
+            --scan-types sast,sca,iac-security
+            --file-filter !**/tests/**
+            --report-format sarif
+            --output-path .
+            --threshold "sast-high=1;sca-high=1"
+        continue-on-error: ${{ env.TARGET_APP == 'vulnerable' }}
+      - name: Upload Checkmarx SARIF
+        if: env.CX_CLIENT_ID != '' && always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: cx_result.sarif
+          category: checkmarx
+
+  # ---------------------------------------------------------------- SCA
+  sca-snyk:
+    name: SCA + Code (Snyk)
+    runs-on: ubuntu-latest
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Skip if Snyk is not configured
+        if: env.SNYK_TOKEN == ''
+        run: echo "::notice::SNYK_TOKEN not set - skipping Snyk."
+      - name: Install Snyk CLI
+        if: env.SNYK_TOKEN != ''
+        uses: snyk/actions/setup@master
+      - name: Snyk Open Source (dependencies)
+        if: env.SNYK_TOKEN != ''
+        run: |
+          snyk test --file=app/${TARGET_APP}/requirements.txt \
+            --package-manager=pip --command=python3 --skip-unresolved \
+            --severity-threshold=high \
+            --sarif-file-output=snyk-oss.sarif || true
+      - name: Snyk Code (SAST)
+        if: env.SNYK_TOKEN != ''
+        run: snyk code test app/${TARGET_APP} --sarif-file-output=snyk-code.sarif || true
+      - name: Upload Snyk OSS SARIF
+        if: env.SNYK_TOKEN != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: snyk-oss.sarif
+          category: snyk-oss
+      - name: Upload Snyk Code SARIF
+        if: env.SNYK_TOKEN != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: snyk-code.sarif
+          category: snyk-code
+
+  # ---------------------------------------------------------------- Build + container scan
+  build-and-scan-image:
+    name: Build image + Trivy
+    runs-on: ubuntu-latest
+    needs: [sast-semgrep]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --build-arg APP=${TARGET_APP} -t notes-app:${{ github.sha }} .
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: notes-app:${{ github.sha }}
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+
+  # ---------------------------------------------------------------- DAST
+  dast-burp-dastardly:
+    name: DAST (Burp Suite - Dastardly)
+    runs-on: ubuntu-latest
+    needs: [build-and-scan-image]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start app
+        run: |
+          docker build --build-arg APP=${TARGET_APP} -t notes-app .
+          docker run -d --name app -p 5000:5000 -e COOKIE_SECURE=false notes-app
+          for i in $(seq 1 30); do curl -sf http://localhost:5000/ && break; sleep 2; done
+      - name: Run Dastardly (PortSwigger Burp scanner)
+        uses: PortSwigger/dastardly-github-action@main
+        with:
+          target-url: "http://localhost:5000"
+          output-filename: dastardly-report.xml
+        continue-on-error: true
+      - name: Publish Burp findings as test results
+        if: always()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: dastardly-report.xml
+          require_tests: false
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: burp-dastardly-report
+          path: dastardly-report.xml
+
+  dast-zap:
+    name: DAST (OWASP ZAP)
+    runs-on: ubuntu-latest
+    needs: [build-and-scan-image]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start app
+        run: |
+          docker build --build-arg APP=${TARGET_APP} -t notes-app .
+          docker run -d --name app -p 5000:5000 -e COOKIE_SECURE=false notes-app
+          for i in $(seq 1 30); do curl -sf http://localhost:5000/ && break; sleep 2; done
+      - name: ZAP full scan
+        uses: zaproxy/action-full-scan@v0.12.0
+        with:
+          target: "http://localhost:5000"
+          rules_file_name: zap/rules.tsv
+          cmd_options: "-a -j"
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-report
+
+  # ---------------------------------------------------------------- Gate
+  security-gate:
+    name: Security gate
+    runs-on: ubuntu-latest
+    needs: [secrets-scan, sast-semgrep, sast-checkmarx, sca-snyk, dast-burp-dastardly, dast-zap]
+    if: always()
+    steps:
+      - name: Summarize
+        run: |
+          {
+            echo "## Security pipeline summary"
+            echo "| Stage | Tool | Result |"
+            echo "|---|---|---|"
+            echo "| Secrets | Gitleaks | ${{ needs.secrets-scan.result }} |"
+            echo "| SAST | Semgrep | ${{ needs.sast-semgrep.result }} |"
+            echo "| SAST/SCA/IaC | Checkmarx One | ${{ needs.sast-checkmarx.result }} |"
+            echo "| SCA/Code | Snyk | ${{ needs.sca-snyk.result }} |"
+            echo "| DAST | Burp Dastardly | ${{ needs.dast-burp-dastardly.result }} |"
+            echo "| DAST | OWASP ZAP | ${{ needs.dast-zap.result }} |"
+            echo ""
+            echo "Findings: **Security > Code scanning** tab and the job artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
