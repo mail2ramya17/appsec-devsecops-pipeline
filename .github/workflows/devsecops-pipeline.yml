@@ -152,7 +152,7 @@ jobs:
       - name: Build image
         run: docker build --build-arg APP=${TARGET_APP} -t notes-app:${{ github.sha }} .
       - name: Trivy image scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: notes-app:${{ github.sha }}
           format: sarif
