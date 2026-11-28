@@ -184,7 +184,7 @@ jobs:
         continue-on-error: true
       - name: Publish Burp findings as test results
         if: always()
-        uses: mikepenz/action-junit-report@v4
+        uses: mikepenz/action-junit-report@v6
         with:
           report_paths: dastardly-report.xml
           require_tests: false
