@@ -35,7 +35,7 @@ jobs:
     name: Secrets scan (Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
@@ -50,7 +50,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Semgrep scan (OWASP Top 10 + custom rules)
         run: |
           semgrep scan \
@@ -75,7 +75,7 @@ jobs:
     env:
       CX_CLIENT_ID: ${{ secrets.CX_CLIENT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Skip if Checkmarx is not configured
         if: env.CX_CLIENT_ID == ''
         run: echo "::notice::CX_* secrets not set - skipping Checkmarx One scan."
@@ -109,7 +109,7 @@ jobs:
     env:
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -148,7 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [sast-semgrep]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build image
         run: docker build --build-arg APP=${TARGET_APP} -t notes-app:${{ github.sha }} .
       - name: Trivy image scan
@@ -170,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-and-scan-image]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start app
         run: |
           docker build --build-arg APP=${TARGET_APP} -t notes-app .
@@ -199,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-and-scan-image]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start app
         run: |
           docker build --build-arg APP=${TARGET_APP} -t notes-app .
