@@ -1,6 +1,6 @@
 # Build either app:  docker build --build-arg APP=vulnerable -t notes-app .
 #                    docker build --build-arg APP=secure     -t notes-app .
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG APP=vulnerable
 ENV APP=${APP} HOST=0.0.0.0 PORT=5000 PYTHONDONTWRITEBYTECODE=1
